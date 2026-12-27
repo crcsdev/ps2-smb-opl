@@ -1,0 +1,15 @@
+[package]
+name = "ps2-smb-opl"
+version = "0.1.0"
+edition = "2021"
+description = "Prepare an SMB share for PlayStation 2 OPL in one guided setup"
+license = "MIT"
+repository = "https://github.com/crcsdev/ps2-smb-opl"
+homepage = "https://crcs.pro/docs/ps2-smb-opl.html"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
