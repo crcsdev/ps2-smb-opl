@@ -2,7 +2,8 @@
 name = "ps2-smb-opl"
 version = "0.2.0"
 edition = "2021"
-description = "Prepare an SMB share for PlayStation 2 OPL in one guided setup"
+description = "Prepare an SMB share for PlayStation 2 OPL in one guided setup, by CRCS Std."
+authors = ["CRCS Std."]
 license = "MIT"
 repository = "https://github.com/crcsdev/ps2-smb-opl"
 homepage = "https://crcs.pro/docs/ps2-smb-opl.html"
