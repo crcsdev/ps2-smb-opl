@@ -8,7 +8,8 @@ Ferramenta open source em Rust que prepara um servidor SMB para PlayStation 2 co
 
 - Assistente guiado: valores automáticos, editáveis antes de aplicar.
 - Cria as pastas `DVD`, `CD`, `ART`, `CFG` e `VMC`.
-- No Windows: habilita SMB1, cria usuário local somente leitura, compartilhamento e regras de firewall apenas na rede privada/local.
+- No Windows: habilita SMB1, cria usuário local não-admin, compartilhamento e regras de firewall apenas na rede privada/local.
+- Escrita opcional (pergunta `[S/n]` no assistente, padrão sim): permite ao OPL salvar configurações dos jogos (`CFG`), memory cards virtuais (`VMC`) e capas (`ART`). Com escrita, o usuário recebe `Change` no share e `Modify` NTFS com herança na pasta; respondendo não (ou `--read-only`), fica somente leitura como antes.
 - Detecta o IP do computador, sugere IP estático livre para o PS2 e mostra a configuração exata do OPL.
 - Organiza imagens ISO pelo código do jogo (`SLUS_213.76.Black.iso`), lendo o código do nome ou do `SYSTEM.CNF` dentro do ISO. Sem código, não adivinha.
 - Instala capa em `ART` como `CODIGO_COV.jpg`.
@@ -36,7 +37,7 @@ ps2-smb-opl test            testa portas e pastas
 ps2-smb-opl diagnose 301    explica o erro 300/301
 ```
 
-Opções: `--root`, `--share`, `--user`, `--password`, `--server-ip`, `--ps2-ip`, `--gateway`, `--en`, `--dry-run`.
+Opções: `--root`, `--share`, `--user`, `--password`, `--server-ip`, `--ps2-ip`, `--gateway`, `--en`, `--dry-run`, `--write` (padrão), `--read-only`.
 
 ## Linux e macOS
 
@@ -51,7 +52,7 @@ cargo test
 
 ## Segurança
 
-SMB1 é um protocolo antigo e inseguro fora de casa. Use apenas na rede local, com o computador e o PS2 no mesmo roteador. Nunca exponha as portas 139/445 na internet nem faça redirecionamento delas no roteador. O compartilhamento é somente leitura e o usuário criado não é administrador. Jogos e capas são responsabilidade de quem usa; a ferramenta não baixa nenhum dos dois.
+SMB1 é um protocolo antigo e inseguro fora de casa. Use apenas na rede local, com o computador e o PS2 no mesmo roteador. Nunca exponha as portas 139/445 na internet nem faça redirecionamento delas no roteador. O usuário criado não é administrador. A escrita (padrão, editável no assistente ou com `--read-only`) vale só para a pasta do PS2 e só na rede local: qualquer aparelho da rede que saiba usuário/senha pode alterar/apagar arquivos dessa pasta, então nunca exponha as portas no roteador e troque a senha padrão se a rede tiver outras pessoas. Jogos e capas são responsabilidade de quem usa; a ferramenta não baixa nenhum dos dois.
 
 ## Erros comuns
 

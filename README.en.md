@@ -8,7 +8,8 @@ Open-source Rust tool that prepares an SMB server for PlayStation 2 with Open PS
 
 - Guided wizard: automatic values, editable before applying.
 - Creates `DVD`, `CD`, `ART`, `CFG`, and `VMC` folders.
-- On Windows: enables SMB1, creates a read-only local user and share, and adds firewall rules for the private/local network only.
+- On Windows: enables SMB1, creates a non-admin local user and share, and adds firewall rules for the private/local network only.
+- Optional write access (wizard asks `[S/n]`, default yes): lets OPL save game settings (`CFG`), virtual memory cards (`VMC`), and covers (`ART`). With write on, the user gets share `Change` plus inherited NTFS `Modify` on the folder; answering no (or `--read-only`) keeps it read-only as before.
 - Detects the computer IP, suggests a free static IP for the PS2, and prints the exact OPL settings.
 - Organizes ISO images by game code (`SLUS_213.76.Black.iso`), reading the code from the file name or from `SYSTEM.CNF` inside the ISO. It never guesses a code.
 - Installs cover art into `ART` as `CODE_COV.jpg`.
@@ -36,7 +37,7 @@ ps2-smb-opl test            test ports and folders
 ps2-smb-opl diagnose 301    explain error 300/301
 ```
 
-Options: `--root`, `--share`, `--user`, `--password`, `--server-ip`, `--ps2-ip`, `--gateway`, `--en`, `--dry-run`.
+Options: `--root`, `--share`, `--user`, `--password`, `--server-ip`, `--ps2-ip`, `--gateway`, `--en`, `--dry-run`, `--write` (default), `--read-only`.
 
 ## Linux and macOS
 
@@ -51,7 +52,7 @@ cargo test
 
 ## Security
 
-SMB1 is an old protocol and unsafe outside the home. Use it only on the local network, with the computer and PS2 on the same router. Never expose ports 139/445 to the internet or forward them on the router. The share is read-only and the created user is not an administrator. Games and cover art are the user's responsibility; the tool downloads neither.
+SMB1 is an old protocol and unsafe outside the home. Use it only on the local network, with the computer and PS2 on the same router. Never expose ports 139/445 to the internet or forward them on the router. The created user is not an administrator. Write access (default, editable in the wizard or with `--read-only`) applies only to the PS2 folder and only on the local network: any device on the network that knows the user/password can change/delete files in that folder, so never expose the ports on the router and change the default password if other people share the network. Games and cover art are the user's responsibility; the tool downloads neither.
 
 ## Common errors
 

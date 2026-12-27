@@ -24,6 +24,8 @@ pub struct Config {
     pub ps2_ip: Ipv4Addr,
     pub gateway: Ipv4Addr,
     pub lang_en: bool,
+    /// Allow the PS2 to write (OPL game settings in CFG, VMC, ART).
+    pub write: bool,
 }
 
 impl Config {
@@ -47,6 +49,7 @@ impl Config {
             ps2_ip: Ipv4Addr::new(o[0], o[1], o[2], last),
             gateway,
             lang_en: false,
+            write: true, // wizard asks [S/n]; OPL needs write to save settings/VMC
         }
     }
     pub fn validate(&self) -> Result<(), String> {
@@ -298,7 +301,9 @@ pub fn opl_config_text(c: &Config) -> String {
              PS2: IP {ps2}  Mask 255.255.255.0  Gateway {gw}  DNS {gw}  DHCP off (static)\n\
              SMB Server: Address Type IP  Address {srv}  Port 445  Share {share}  User {user}  Password {pw}\n\
              Save, set ETH device to Auto (or Manual), then start/refresh the ETH game list.\n\
-             Games: DVD images in {dvd}, CD images in {cd}, covers in {art} as CODE_COV.jpg\n",
+             Games: DVD images in {dvd}, CD images in {cd}, covers in {art} as CODE_COV.jpg\n\
+             Write access: {write_en} (needed for OPL to save game settings in CFG and virtual memory cards in VMC).\n\
+             Security: SMB1 is old. Local network only; never expose or forward ports 139/445 on the router.\n",
             ps2 = c.ps2_ip,
             gw = c.gateway,
             srv = c.server_ip,
@@ -307,7 +312,8 @@ pub fn opl_config_text(c: &Config) -> String {
             pw = c.password,
             dvd = c.root.join("DVD").display(),
             cd = c.root.join("CD").display(),
-            art = c.root.join("ART").display()
+            art = c.root.join("ART").display(),
+            write_en = if c.write { "enabled" } else { "disabled (read-only)" },
         )
     } else {
         format!(
@@ -315,7 +321,9 @@ pub fn opl_config_text(c: &Config) -> String {
              PS2: IP {ps2}  Máscara 255.255.255.0  Gateway {gw}  DNS {gw}  DHCP desligado (estático)\n\
              SMB Server: Address Type IP  Address {srv}  Port 445  Share {share}  User {user}  Password {pw}\n\
              Salve, deixe o dispositivo ETH em Auto (ou Manual) e inicie/atualize a lista ETH.\n\
-             Jogos: imagens de DVD em {dvd}, de CD em {cd}, capas em {art} como CODIGO_COV.jpg\n",
+             Jogos: imagens de DVD em {dvd}, de CD em {cd}, capas em {art} como CODIGO_COV.jpg\n\
+             Escrita: {write_pt} (necessária para o OPL salvar configurações dos jogos em CFG e memory cards virtuais em VMC).\n\
+             Segurança: SMB1 é antigo. Só rede local; nunca exponha nem redirecione as portas 139/445 no roteador.\n",
             ps2 = c.ps2_ip,
             gw = c.gateway,
             srv = c.server_ip,
@@ -324,7 +332,8 @@ pub fn opl_config_text(c: &Config) -> String {
             pw = c.password,
             dvd = c.root.join("DVD").display(),
             cd = c.root.join("CD").display(),
-            art = c.root.join("ART").display()
+            art = c.root.join("ART").display(),
+            write_pt = if c.write { "permitida" } else { "desativada (somente leitura)" }
         )
     }
 }
@@ -345,6 +354,14 @@ fn ps_quote(s: &str) -> String {
 }
 
 pub fn windows_setup_script(c: &Config) -> String {
+    // Write: share Change + NTFS Modify (inherited) so OPL can save CFG/VMC.
+    // Read-only: share Read + NTFS Read. /grant:r replaces any previous grant,
+    // so re-running with the other option really downgrades/upgrades access.
+    let (share_right, share_param, ntfs) = if c.write {
+        ("Change", "ChangeAccess", "M")
+    } else {
+        ("Read", "ReadAccess", "R")
+    };
     format!(
         r#"$ErrorActionPreference='Stop'
 $root={root}; $share={share}; $user={user}; $pw={pw}
@@ -355,9 +372,9 @@ try {{ Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force }} catch {{ W
 $sec=ConvertTo-SecureString $pw -AsPlainText -Force
 if(Get-LocalUser -Name $user -ErrorAction SilentlyContinue){{ Set-LocalUser -Name $user -Password $sec -PasswordNeverExpires $true; Enable-LocalUser -Name $user }}
 else {{ New-LocalUser -Name $user -Password $sec -PasswordNeverExpires -AccountNeverExpires -Description 'PS2 OPL SMB (local network only)' | Out-Null }}
-if(Get-SmbShare -Name $share -ErrorAction SilentlyContinue){{ Grant-SmbShareAccess -Name $share -AccountName $user -AccessRight Read -Force | Out-Null }}
-else {{ New-SmbShare -Name $share -Path $root -ReadAccess $user -Description 'PS2 OPL games (local network only)' | Out-Null }}
-& icacls $root /grant "$user`:(OI)(CI)R" /T /Q | Out-Null
+if(Get-SmbShare -Name $share -ErrorAction SilentlyContinue){{ Grant-SmbShareAccess -Name $share -AccountName $user -AccessRight {share_right} -Force | Out-Null }}
+else {{ New-SmbShare -Name $share -Path $root -{share_param} $user -Description 'PS2 OPL games (local network only)' | Out-Null }}
+& icacls $root /grant:r "$user`:(OI)(CI){ntfs}" /T /Q | Out-Null
 foreach($r in @(
   @{{Name='PS2 SMB OPL TCP';Proto='TCP';Ports=@(139,445)}},
   @{{Name='PS2 SMB OPL UDP';Proto='UDP';Ports=@(137,138)}}
@@ -371,15 +388,20 @@ Write-Host 'OK'
         share = ps_quote(&c.share),
         user = ps_quote(&c.user),
         pw = ps_quote(&c.password),
+        share_right = share_right,
+        share_param = share_param,
+        ntfs = ntfs,
     )
 }
 
 pub fn linux_setup_text(c: &Config) -> String {
+    let read_only = if c.write { "no" } else { "yes" };
     format!(
         "# Samba (Linux) — adicione ao /etc/samba/smb.conf e reinicie o smbd:\n\
          # [global] deve permitir SMB1 apenas na rede local:  server min protocol = NT1\n\
-         [{share}]\n   path = {root}\n   read only = yes\n   guest ok = no\n   valid users = {user}\n   browseable = yes\n\
+         [{share}]\n   path = {root}\n   read only = {read_only}\n   guest ok = no\n   valid users = {user}\n   browseable = yes\n\
          # Usuário:  sudo useradd -M -s /usr/sbin/nologin {user} && sudo smbpasswd -a {user}\n\
+         # Escrita (CFG/VMC): {write_note}\n\
          # Firewall (ufw):  sudo ufw allow from {net}/24 to any port 139,445 proto tcp\n\
          #                  sudo ufw allow from {net}/24 to any port 137,138 proto udp\n",
         share = c.share,
@@ -388,6 +410,12 @@ pub fn linux_setup_text(c: &Config) -> String {
         net = {
             let o = c.server_ip.octets();
             format!("{}.{}.{}", o[0], o[1], o[2])
+        },
+        read_only = read_only,
+        write_note = if c.write {
+            format!("permitida; garanta dono/gravação na pasta: sudo chown -R {} {}", c.user, c.root.display())
+        } else {
+            "desativada (somente leitura)".to_string()
         }
     )
 }
@@ -427,8 +455,9 @@ fn setup(c: &Config, dry_run: bool) -> Result<(), String> {
                 // Relaunch elevated with the same arguments.
                 let exe = env::current_exe().map_err(|e| e.to_string())?;
                 let args = format!(
-                    "setup --yes --root \"{}\" --share {} --user {} --password {} --server-ip {} --ps2-ip {} --gateway {}",
-                    c.root.display(), c.share, c.user, c.password, c.server_ip, c.ps2_ip, c.gateway
+                    "setup --yes --root \"{}\" --share {} --user {} --password {} --server-ip {} --ps2-ip {} --gateway {} {}",
+                    c.root.display(), c.share, c.user, c.password, c.server_ip, c.ps2_ip, c.gateway,
+                    if c.write { "--write" } else { "--read-only" }
                 );
                 let ps = format!(
                     "Start-Process -FilePath '{}' -ArgumentList '{}' -Verb RunAs -Wait",
@@ -517,6 +546,15 @@ fn prompt(label: &str, default: &str) -> String {
     default.to_string()
 }
 
+pub fn parse_yes_no(input: &str, default: bool) -> bool {
+    match input.trim().to_ascii_lowercase().as_str() {
+        "" => default,
+        "s" | "sim" | "y" | "yes" => true,
+        "n" | "nao" | "não" | "no" => false,
+        _ => default,
+    }
+}
+
 fn wizard(mut c: Config) -> Result<(), String> {
     println!("PS2 SMB OPL {VERSION}");
     println!("Enter mantém o valor sugerido. / Press Enter to keep the suggested value.\n");
@@ -532,6 +570,15 @@ fn wizard(mut c: Config) -> Result<(), String> {
     }
     if let Ok(ip) = prompt("Gateway", &c.gateway.to_string()).parse() {
         c.gateway = ip;
+    }
+    let write_default = if c.write { "S" } else { "n" };
+    let answer = prompt(
+        "Permitir que o PS2 salve configurações e VMC (escrita)? / Allow the PS2 to save settings and VMC (write)? (S/n)",
+        write_default,
+    );
+    c.write = parse_yes_no(&answer, c.write);
+    if c.write {
+        println!("Escrita permitida só na rede local. SMB1 é antigo: nunca exponha/redirecione 139/445 no roteador. / Write allowed on the local network only. SMB1 is old: never expose/forward 139/445 on the router.");
     }
     println!("\n{}", opl_config_text(&c));
     let go = prompt("Aplicar agora? / Apply now? (s/n)", "s");
@@ -555,7 +602,8 @@ fn usage() {
          \x20 ps2-smb-opl test            testa portas 445/139 e pastas\n\
          \x20 ps2-smb-opl diagnose <300|301>\n\n\
          Opções / Options: --root <pasta> --share <nome> --user <nome> --password <senha>\n\
-         \x20 --server-ip <ip> --ps2-ip <ip> --gateway <ip> --en --dry-run\n\n\
+         \x20 --server-ip <ip> --ps2-ip <ip> --gateway <ip> --en --dry-run\n\
+         \x20 --write (padrão: OPL salva CFG/VMC) | --read-only (somente leitura)\n\n\
          Segurança: SMB1 é antigo. Use só na rede local; nunca exponha 139/445 na internet."
     );
 }
@@ -622,6 +670,8 @@ fn parse_args(args: &[String]) -> (String, Vec<String>, Config, bool, bool) {
                 }
             }
             "--en" => c.lang_en = true,
+            "--write" => c.write = true,
+            "--read-only" => c.write = false,
             "--dry-run" => dry = true,
             "--copy" => copy = true,
             "--yes" => {}
@@ -759,6 +809,51 @@ mod tests {
         // small image -> CD, unless already in DVD
         assert!(root.join("CD").join("SLUS_213.76.Black.iso").exists());
         assert!(root.join("unknown.iso").exists());
+    }
+
+    #[test]
+    fn regression_write_grants_change_and_modify() {
+        let mut c = Config::from_server_ip(Ipv4Addr::new(192, 168, 18, 114));
+        c.write = true;
+        let s = windows_setup_script(&c);
+        assert!(s.contains("-AccessRight Change"), "{s}");
+        assert!(s.contains("-ChangeAccess $user"), "{s}");
+        assert!(s.contains("/grant:r \"$user`:(OI)(CI)M\""), "{s}");
+        assert!(!s.contains("-AccessRight Read"));
+        assert!(opl_config_text(&c).contains("Escrita: permitida"));
+    }
+
+    #[test]
+    fn regression_read_only_keeps_read_only() {
+        let mut c = Config::from_server_ip(Ipv4Addr::new(192, 168, 18, 114));
+        c.write = false;
+        let s = windows_setup_script(&c);
+        assert!(s.contains("-AccessRight Read"), "{s}");
+        assert!(s.contains("-ReadAccess $user"), "{s}");
+        assert!(s.contains("/grant:r \"$user`:(OI)(CI)R\""), "{s}");
+        assert!(!s.contains("Change"));
+        assert!(!s.contains("(OI)(CI)M"));
+        assert!(opl_config_text(&c).contains("somente leitura"));
+    }
+
+    #[test]
+    fn regression_linux_read_only_follows_write_option() {
+        let mut c = Config::from_server_ip(Ipv4Addr::new(192, 168, 18, 114));
+        c.write = true;
+        assert!(linux_setup_text(&c).contains("read only = no"));
+        c.write = false;
+        assert!(linux_setup_text(&c).contains("read only = yes"));
+    }
+
+    #[test]
+    fn regression_write_flags_and_yes_no_prompt() {
+        let args: Vec<String> = ["setup", "--read-only"].iter().map(|s| s.to_string()).collect();
+        assert!(!parse_args(&args).2.write);
+        let args: Vec<String> = ["setup", "--write"].iter().map(|s| s.to_string()).collect();
+        assert!(parse_args(&args).2.write);
+        assert!(parse_yes_no("", true));
+        assert!(!parse_yes_no("n", true));
+        assert!(parse_yes_no("sim", false));
     }
 
     #[test]
