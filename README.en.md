@@ -2,7 +2,7 @@
 
 A **CRCS Std.** (CRCS Studio) tool.
 
-[Português](README.md) · [Documentation](https://crcs.pro/docs/ps2-smb-opl.en.html) · [Download](https://github.com/crcsdev/ps2-smb-opl/releases)
+[Português](README.md) · [Documentation](https://crcsdev.github.io/ps2-smb-opl/en.html) · [Download](https://github.com/crcsdev/ps2-smb-opl/releases)
 
 Open-source Rust tool that prepares an SMB server for PlayStation 2 with Open PS2 Loader (OPL). It downloads no games and does not modify the console.
 
